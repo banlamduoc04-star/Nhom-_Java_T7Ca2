@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Card, Form, InputNumber, Popconfirm, Space, Table, Tag, Typography, message } from 'antd'
-import { ApiOutlined, SettingOutlined } from '@ant-design/icons'
-import { settingsApi } from '../../api/services'
+import { ApiOutlined, DeleteOutlined, SettingOutlined } from '@ant-design/icons'
+import { branchApi, settingsApi } from '../../api/services'
 import { errorText } from '../../api/client'
-import type { ChannelKeyView, IssuedChannelKey, WebhookChannel } from '../../api/types'
+import type { Branch, ChannelKeyView, IssuedChannelKey, WebhookChannel } from '../../api/types'
 
 const CHANNEL_LABEL: Record<WebhookChannel, string> = { SHOPEE: 'Shopee', TIKTOK: 'TikTok Shop' }
 
@@ -13,8 +13,10 @@ export default function SettingsPage() {
   const [form] = Form.useForm<{ reservationMinutes: number }>()
 
   const [keys, setKeys] = useState<ChannelKeyView[]>([])
+  const [branches, setBranches] = useState<Branch[]>([])
   const [keysLoading, setKeysLoading] = useState(false)
   const [issuing, setIssuing] = useState<WebhookChannel | null>(null)
+  const [revoking, setRevoking] = useState<WebhookChannel | null>(null)
   const [issued, setIssued] = useState<IssuedChannelKey | null>(null)
 
   const loadSettings = useCallback(async () => {
@@ -32,7 +34,12 @@ export default function SettingsPage() {
   const loadKeys = useCallback(async () => {
     setKeysLoading(true)
     try {
-      setKeys(await settingsApi.channelKeys())
+      const [keyList, branchList] = await Promise.all([
+        settingsApi.channelKeys(),
+        branchApi.list().catch(() => [] as Branch[]),
+      ])
+      setKeys(keyList)
+      setBranches(branchList)
     } catch (err) {
       message.error(errorText(err))
     } finally {
@@ -68,6 +75,25 @@ export default function SettingsPage() {
       setIssuing(null)
     }
   }
+
+  const handleRevoke = async (channel: WebhookChannel) => {
+    setRevoking(channel)
+    try {
+      await settingsApi.revokeChannelKey(channel)
+      if (issued?.channel === channel) {
+        setIssued(null)
+      }
+      message.success(`Đã thu hồi API key của ${CHANNEL_LABEL[channel]}`)
+      await loadKeys()
+    } catch (err) {
+      message.error(errorText(err))
+    } finally {
+      setRevoking(null)
+    }
+  }
+
+  const supportsDefaultBranch = keys.some((k) => k.defaultBranchId !== undefined)
+  const branchName = (id?: string | null) => branches.find((b) => b.id === id)?.name ?? '—'
 
   return (
     <div style={{ maxWidth: 760 }}>
@@ -135,19 +161,40 @@ export default function SettingsPage() {
               dataIndex: 'createdAt',
               render: (v: string | null) => (v ? new Date(v).toLocaleString('vi-VN') : '—'),
             },
+            ...(supportsDefaultBranch
+              ? [{
+                  title: 'Chi nhánh mặc định',
+                  dataIndex: 'defaultBranchId',
+                  render: (id?: string | null) => branchName(id),
+                }]
+              : []),
             {
               title: '',
               key: 'action',
               render: (_: unknown, row: ChannelKeyView) => row.configured ? (
-                <Popconfirm
-                  title="Sinh key mới?"
-                  description="Key hiện tại của sàn này sẽ hết hiệu lực ngay."
-                  okText="Sinh key mới"
-                  cancelText="Hủy"
-                  onConfirm={() => handleIssue(row.channel)}
-                >
-                  <Button loading={issuing === row.channel}>Sinh lại key</Button>
-                </Popconfirm>
+                <Space wrap>
+                  <Popconfirm
+                    title="Sinh key mới?"
+                    description="Key hiện tại của sàn này sẽ hết hiệu lực ngay."
+                    okText="Sinh key mới"
+                    cancelText="Hủy"
+                    onConfirm={() => handleIssue(row.channel)}
+                  >
+                    <Button loading={issuing === row.channel} disabled={revoking === row.channel}>Sinh lại key</Button>
+                  </Popconfirm>
+                  <Popconfirm
+                    title={`Thu hồi API key của ${CHANNEL_LABEL[row.channel]}?`}
+                    description="Key hiện tại sẽ bị vô hiệu hóa ngay lập tức và sàn không thể gửi webhook cho tới khi sinh key mới."
+                    okText="Thu hồi"
+                    cancelText="Hủy"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => handleRevoke(row.channel)}
+                  >
+                    <Button danger icon={<DeleteOutlined />} loading={revoking === row.channel} disabled={issuing === row.channel}>
+                      Thu hồi key
+                    </Button>
+                  </Popconfirm>
+                </Space>
               ) : (
                 <Button type="primary" loading={issuing === row.channel} onClick={() => handleIssue(row.channel)}>
                   Sinh key

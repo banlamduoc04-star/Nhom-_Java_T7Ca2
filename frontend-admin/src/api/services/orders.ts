@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { API_URL, api, data } from '../client'
-import type { OrderChannel, OrderStatus, OrderView, Page, ShippingSlip, SimulationResult, WebhookChannel } from '../types'
+import type { OrderChannel, OrderStatus, OrderView, Page, ShippingSlip, SimulationResult, WebhookChannel, WebhookEventLog } from '../types'
 
 /** Than POST /orders (CreateOrderRequest o backend): dong hang ten la `items`. */
 export interface CreateOrderBody {
@@ -34,4 +34,6 @@ export const simulatorApi = {
    */
   sendWebhook: (channel: WebhookChannel, apiKey: string, body: { branchId: string; externalOrderId: string; customerName?: string; customerPhone?: string; shippingAddress?: string; items: { skuId: string; quantity: number }[] }) =>
     data(axios.post<OrderView>(`${API_URL}/webhooks/${channel.toLowerCase()}`, body, { headers: { 'X-Api-Key': apiKey } })),
+  webhookEvents: (params: { channel?: WebhookChannel; status?: string; page?: number; size?: number }) =>
+    data(api.get<Page<WebhookEventLog>>('/webhooks/events', { params })),
 }
