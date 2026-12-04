@@ -51,7 +51,7 @@ import jakarta.persistence.criteria.Predicate;
 @Service
 public class OrderService {
 
-    public static final Duration DEFAULT_RESERVE_DURATION = Duration.ofMinutes(30); // FR-RSE-02: mac dinh 30 phut
+    public static final Duration DEFAULT_RESERVE_DURATION = Duration.ofMinutes(30);
 
     private final SalesOrderRepository orderRepository;
     private final OrderItemRepository itemRepository;
@@ -220,6 +220,35 @@ public class OrderService {
     }
 
     // =========================================================================
+    // [NHIỆM VỤ M5 - JC-49] Các hàm phục vụ Webhook
+    // =========================================================================
+
+    /**
+     * Lấy chi nhánh mặc định (dùng cho webhook khi không có branchId trong payload).
+     * Chuyển từ Controller xuống Service để tuân thủ Clean Architecture.
+     */
+    @Transactional(readOnly = true)
+    public UUID getDefaultBranchId(UUID tenantId) {
+        return branchRepository.findFirstByTenantIdAndActiveTrue(tenantId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.OD40001, "Chưa cấu hình chi nhánh mặc định"))
+                .getId();
+    }
+
+    /**
+     * Hủy đơn từ sàn (webhook).
+     * Tìm đơn theo externalOrderId và gọi hàm cancel có sẵn để nhả tồn kho.
+     */
+    @Transactional
+    public void cancelByExternalOrderId(UUID tenantId, OrderChannel channel, String externalOrderId, String reason) {
+        SalesOrder order = orderRepository
+                .findByTenantIdAndChannelAndExternalOrderId(tenantId, channel, externalOrderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.OD40401, 
+                        "Không tìm thấy đơn hàng: " + externalOrderId));
+        
+        cancel(tenantId, null, order.getId(), "Hủy từ sàn " + channel + ": " + reason);
+    }
+
+    // =========================================================================
     // FR-SIM-03: Tác vụ nền - tự động hủy đơn quá hạn
     // =========================================================================
 
@@ -254,21 +283,11 @@ public class OrderService {
         Specification<SalesOrder> spec = (root, query, cb) -> {
             List<Predicate> ps = new ArrayList<>();
             ps.add(cb.equal(root.get("tenantId"), tenantId));
-            if (status != null) {
-                ps.add(cb.equal(root.get("status"), status));
-            }
-            if (channel != null) {
-                ps.add(cb.equal(root.get("channel"), channel));
-            }
-            if (branchId != null) {
-                ps.add(cb.equal(root.get("branchId"), branchId));
-            }
-            if (from != null) {
-                ps.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from));
-            }
-            if (to != null) {
-                ps.add(cb.lessThan(root.get("createdAt"), to));
-            }
+            if (status != null) ps.add(cb.equal(root.get("status"), status));
+            if (channel != null) ps.add(cb.equal(root.get("channel"), channel));
+            if (branchId != null) ps.add(cb.equal(root.get("branchId"), branchId));
+            if (from != null) ps.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from));
+            if (to != null) ps.add(cb.lessThan(root.get("createdAt"), to));
             return cb.and(ps.toArray(Predicate[]::new));
         };
         Page<SalesOrder> result = orderRepository.findAll(spec,
@@ -319,9 +338,7 @@ public class OrderService {
     private BigDecimal calculateTotal(List<OrderLine> lines, Map<UUID, Sku> skus) {
         BigDecimal total = BigDecimal.ZERO;
         for (OrderLine line : lines) {
-            if (line.quantity() <= 0) {
-                throw new BusinessException(ErrorCode.OD40001, "Số lượng phải lớn hơn 0");
-            }
+            if (line.quantity() <= 0) throw new BusinessException(ErrorCode.OD40001, "Số lượng phải lớn hơn 0");
             Sku sku = skus.get(line.skuId());
             if (sku.getStatus() != CatalogStatus.ACTIVE) {
                 throw new BusinessException(ErrorCode.OD40001, "SKU " + sku.getCode() + " đã ngừng bán");
@@ -367,9 +384,7 @@ public class OrderService {
         String date = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.BASIC_ISO_DATE);
         for (int i = 0; i < 20; i++) {
             String code = "DH-" + date + "-" + String.format("%04d", random.nextInt(10_000));
-            if (!orderRepository.existsByTenantIdAndCode(tenantId, code)) {
-                return code;
-            }
+            if (!orderRepository.existsByTenantIdAndCode(tenantId, code)) return code;
         }
         return "DH-" + date + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     }
@@ -384,10 +399,6 @@ public class OrderService {
                 .orElse(DEFAULT_RESERVE_DURATION);
     }
 
-    /**
-     * FR-SIM-02 + Ke hoach muc 4 "Luong giu hang" buoc 6: commit roi moi phat su kien "don moi".
-     * RealtimeEventListener nghe AFTER_COMMIT nen don bi rollback khong bao gio duoc thong bao.
-     */
     private void publishOrderCreated(SalesOrder order, UUID userId) {
         String createdBy = userId != null ? userId.toString() : "Sàn " + order.getChannel().name();
         eventPublisher.publishEvent(new OrderCreatedEvent(order.getTenantId(), order.getId(), order.getCode(),

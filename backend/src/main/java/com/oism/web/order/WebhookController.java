@@ -1,19 +1,8 @@
 package com.oism.web.order;
 
-import com.oism.application.order.OrderLine;
-import com.oism.application.order.OrderService;
-import com.oism.application.order.OrderView;
-import com.oism.application.order.WebhookCaller;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.enums.ParameterIn;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
+import java.util.List;
+import java.util.UUID;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,8 +11,20 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-import java.util.UUID;
+import com.oism.application.order.OrderLine;
+import com.oism.application.order.OrderService;
+import com.oism.application.order.OrderView;
+import com.oism.application.order.WebhookCaller;
+import com.oism.application.order.WebhookOrderRequest;
+import com.oism.application.order.adapter.WebhookPayloadAdapter;
+import com.oism.domain.exception.BusinessException;
+import com.oism.domain.exception.ErrorCode;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.NotBlank;
 
 /**
  * Webhook nhan don tu san TMDT (FR-ORD-01, FR-SIM-01): POST /webhooks/{channel}, header X-Api-Key.
@@ -35,25 +36,15 @@ import java.util.UUID;
 public class WebhookController {
 
     private final OrderService orderService;
+    private final List<WebhookPayloadAdapter> adapters;
 
-    public WebhookController(OrderService orderService) {
+    // [SỬA LỖI ARCHITECTURE] Bỏ BranchRepository khỏi constructor
+    public WebhookController(OrderService orderService, List<WebhookPayloadAdapter> adapters) {
         this.orderService = orderService;
+        this.adapters = adapters;
     }
 
-    public record WebhookItem(
-            @NotNull(message = "skuId không được để trống") UUID skuId,
-            @Min(value = 1, message = "Số lượng phải lớn hơn 0") int quantity) {
-    }
-
-    public record WebhookOrderRequest(
-            @NotNull(message = "Chi nhánh không được để trống") UUID branchId,
-            @NotBlank(message = "Mã đơn ngoài không được để trống")
-            @Size(max = 100, message = "Mã đơn ngoài tối đa 100 ký tự") String externalOrderId,
-            @Size(max = 255, message = "Tên khách hàng tối đa 255 ký tự") String customerName,
-            @Size(max = 20, message = "Số điện thoại tối đa 20 ký tự") String customerPhone,
-            @Size(max = 500, message = "Địa chỉ giao hàng tối đa 500 ký tự") String shippingAddress,
-            @NotEmpty(message = "Cần ít nhất 1 dòng hàng") List<@Valid @NotNull WebhookItem> items) {
-    }
+    public record CancelWebhookRequest(@NotBlank String externalOrderId, @NotBlank String reason) {}
 
     @PostMapping("/{channel}")
     @Operation(summary = "Nhận đơn từ sàn SHOPEE/TIKTOK, tạo và giữ hàng (header X-Api-Key). "
@@ -61,13 +52,38 @@ public class WebhookController {
             parameters = @Parameter(name = "X-Api-Key", in = ParameterIn.HEADER, required = true,
                     description = "API key webhook của tenant cho đúng sàn (Owner sinh ở Cài đặt)"))
     public ResponseEntity<OrderView> receiveWebhook(@AuthenticationPrincipal WebhookCaller caller,
-                                                    @Valid @RequestBody WebhookOrderRequest req) {
+                                                    @RequestBody String rawPayload) {
+        
+        // 1. Tìm Adapter tương ứng với sàn
+        WebhookPayloadAdapter adapter = adapters.stream()
+                .filter(a -> a.supportedChannel() == caller.channel())
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.OD40001, 
+                        "Sàn không hỗ trợ: " + caller.channel()));
+
+        // 2. Lấy chi nhánh mặc định (Gọi qua Service, không gọi trực tiếp Repository)
+        UUID defaultBranchId = orderService.getDefaultBranchId(caller.tenantId());
+
+        // 3. Dùng Adapter để "dịch" payload thô
+        WebhookOrderRequest req = adapter.adapt(rawPayload, caller.tenantId(), defaultBranchId);
+
+        // 4. Gọi OrderService
         List<OrderLine> lines = req.items().stream()
                 .map(i -> new OrderLine(i.skuId(), i.quantity()))
                 .toList();
         OrderView view = orderService.createAndReserve(
                 caller.tenantId(), null, req.branchId(), caller.channel(), req.externalOrderId(),
                 req.customerName(), req.customerPhone(), req.shippingAddress(), lines);
+                
         return ResponseEntity.status(HttpStatus.CREATED).body(view);
+    }
+
+    @PostMapping("/{channel}/cancel")
+    @Operation(summary = "Nhận webhook hủy đơn từ sàn, nhả tồn kho tương ứng")
+    public ResponseEntity<Void> cancelWebhook(@AuthenticationPrincipal WebhookCaller caller,
+                                              @RequestBody CancelWebhookRequest req) {
+        orderService.cancelByExternalOrderId(caller.tenantId(), caller.channel(), 
+                req.externalOrderId(), req.reason());
+        return ResponseEntity.noContent().build();
     }
 }
