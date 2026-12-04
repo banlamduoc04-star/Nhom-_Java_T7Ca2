@@ -52,4 +52,19 @@ public class ChannelCredential extends TenantScopedEntity {
     public void deactivate() {
         this.active = false;
     }
+    public UUID getDefaultBranchId() {
+        return defaultBranchId;
+    }
+
+    public void setDefaultBranchId(UUID defaultBranchId) {
+        this.defaultBranchId = defaultBranchId;
+    }
+
+    public String getWebhookSecretHash() {
+        return webhookSecretHash;
+    }
+
+    public void setWebhookSecretHash(String webhookSecretHash) {
+        this.webhookSecretHash = webhookSecretHash;
+    }
 }
