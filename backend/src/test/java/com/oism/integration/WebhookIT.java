@@ -254,7 +254,10 @@ class WebhookIT extends AbstractIntegrationTest {
     }
 
     private String stockedSku(Session owner, String skuCode, int qty) {
-        String skuId = newProduct(owner, "San Pham " + skuCode, skuCode, "100000").get("id").asText();
+        // Tạo tên sản phẩm an toàn (chỉ chữ và số, bắt đầu bằng chữ in hoa)
+        String safeProductName = "SanPham" + skuCode.replaceAll("[^a-zA-Z0-9]", "");
+        
+        String skuId = newProduct(owner, safeProductName, skuCode, "100000").get("id").asText();
         confirmedReceipt(owner, skuId, qty, "60000");
         return skuId;
     }
