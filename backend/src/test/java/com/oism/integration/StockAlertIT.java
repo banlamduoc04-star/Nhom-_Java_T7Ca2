@@ -1,8 +1,5 @@
 package com.oism.integration;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import org.junit.jupiter.api.Test;
-
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,12 +7,10 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
-/**
- * FR-REP-03 (UAT Sprint 4, kich ban 2): available <= reorder_point thi mo canh bao OPEN,
- * nhap them vuot nguong thi tu dong CLOSED; giu/nha hang don san cung mo/dong canh bao.
- * Moi (chi nhanh, SKU) toi da 1 canh bao OPEN.
- */
+import com.fasterxml.jackson.databind.JsonNode;
+
 class StockAlertIT extends AbstractIntegrationTest {
 
     @Test
@@ -34,7 +29,6 @@ class StockAlertIT extends AbstractIntegrationTest {
         assertEquals(9, open.get(0).get("available").asInt());
         assertEquals(10, open.get(0).get("threshold").asInt());
 
-        // ban them van duoi nguong: khong mo trung
         POST(owner, "/api/v1/pos/checkout", Map.of("branchId", owner.branchId(),
                 "items", List.of(Map.of("skuId", skuId, "quantity", 1)), "paymentMethod", "CASH",
                 "cashReceived", 1_000_000), 200);
@@ -55,10 +49,9 @@ class StockAlertIT extends AbstractIntegrationTest {
         confirmedReceipt(owner, skuId, 5, "100000");
         String key = POST(owner, "/api/v1/settings/channel-keys/SHOPEE", null, 201).get("apiKey").asText();
 
-        JsonNode order = body(call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .post("/api/v1/webhooks/shopee").header("X-Api-Key", key), null,
-                Map.of("branchId", owner.branchId(), "externalOrderId", "SP-ALERT-1",
-                        "items", List.of(Map.of("skuId", skuId, "quantity", 3))), 201));
+        // [SỬA] Dùng hàm helper webhook()
+        JsonNode order = webhook("shopee", key, Map.of("branchId", owner.branchId(), "externalOrderId", "SP-ALERT-1",
+                "items", List.of(Map.of("skuId", skuId, "quantity", 3))), 201);
         assertEquals(1, alerts(owner, skuId, "OPEN").size(), "giu 3 -> available 2 <= 3");
 
         POST(owner, "/api/v1/orders/" + order.get("id").asText() + "/cancel", Map.of("reason", "Khach huy"), 200);
@@ -79,7 +72,6 @@ class StockAlertIT extends AbstractIntegrationTest {
         assertEquals("IV40401", PATCH(b, "/api/v1/alerts/stock/" + alertId + "/read", null, 404)
                 .get("errorCode").asText());
 
-        // Danh sach API cua ke hoach: PATCH /alerts/stock/{id}/read -> dong canh bao
         PATCH(a, "/api/v1/alerts/stock/" + alertId + "/read", null, 204);
         assertEquals(0, alerts(a, skuId, "OPEN").size());
         assertEquals(1, alerts(a, skuId, "CLOSED").size());

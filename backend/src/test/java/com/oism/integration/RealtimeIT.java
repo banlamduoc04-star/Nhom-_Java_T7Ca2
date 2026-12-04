@@ -29,13 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-/**
- * FR-SIM-02 + nghiem thu Sprint 4 ("gui webhook tu Simulator thi Admin hien popup"):
- * client STOMP that (cong ngau nhien) nhan don moi va canh bao ton cua tenant minh sau commit;
- * khong token thi bi tu choi, tenant khac khong nghe duoc.
- */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class RealtimeIT extends AbstractIntegrationTest {
 
@@ -80,7 +74,9 @@ class RealtimeIT extends AbstractIntegrationTest {
         String lastCode = null;
         int reserved = 0;
         for (int i = 0; i < 5 && pushedOrder == null; i++) {
-            lastCode = webhook(key, owner.branchId(), skuId, "SP-RT-" + i, 1).get("code").asText();
+            // [SỬA] Dùng hàm helper webhook()
+            lastCode = webhook("shopee", key, Map.of("branchId", owner.branchId(), "externalOrderId", "SP-RT-" + i,
+                    "items", List.of(Map.of("skuId", skuId, "quantity", 1))), 201).get("code").asText();
             reserved++;
             pushedOrder = orders.poll(2, TimeUnit.SECONDS);
         }
@@ -90,7 +86,8 @@ class RealtimeIT extends AbstractIntegrationTest {
         assertNotNull(lastCode);
 
         // giu them de available = 5 = nguong -> canh bao OPEN duoc day ve kenh alerts
-        webhook(key, owner.branchId(), skuId, "SP-RT-LOW", 20 - reserved - 5);
+        webhook("shopee", key, Map.of("branchId", owner.branchId(), "externalOrderId", "SP-RT-LOW",
+                "items", List.of(Map.of("skuId", skuId, "quantity", 20 - reserved - 5))), 201);
         Map<String, Object> pushedAlert = null;
         for (int i = 0; i < 10 && pushedAlert == null; i++) {
             pushedAlert = alerts.poll(1, TimeUnit.SECONDS);
@@ -106,12 +103,6 @@ class RealtimeIT extends AbstractIntegrationTest {
     void connectWithoutValidTokenIsRejected() {
         assertThrows(ExecutionException.class, () -> connect(null, new LinkedBlockingQueue<>()));
         assertThrows(ExecutionException.class, () -> connect("khong-phai-jwt", new LinkedBlockingQueue<>()));
-    }
-
-    private JsonNode webhook(String key, String branchId, String skuId, String externalId, int qty) {
-        return body(call(post("/api/v1/webhooks/shopee").header("X-Api-Key", key), null,
-                Map.of("branchId", branchId, "externalOrderId", externalId,
-                        "items", List.of(Map.of("skuId", skuId, "quantity", qty))), 201));
     }
 
     private StompSession connect(String token, BlockingQueue<String> errors) throws Exception {
