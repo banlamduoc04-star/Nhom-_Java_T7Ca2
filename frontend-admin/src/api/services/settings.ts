@@ -31,4 +31,5 @@ export const settingsApi = {
   /** (bo sung FR-SIM-01) API key webhook san */
   channelKeys: () => data(api.get<ChannelKeyView[]>('/settings/channel-keys')),
   issueChannelKey: (channel: WebhookChannel) => data(api.post<IssuedChannelKey>(`/settings/channel-keys/${channel}`)),
+  revokeChannelKey: (channel: WebhookChannel) => data(api.delete<void>(`/settings/channel-keys/${channel}`)),
 }
