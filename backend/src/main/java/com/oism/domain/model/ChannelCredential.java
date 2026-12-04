@@ -42,7 +42,7 @@ public class ChannelCredential extends TenantScopedEntity {
     }
 
     public ChannelCredential(UUID tenantId, OrderChannel channel, String keyHash) {
-        setTenantId(tenantId);
+        super(tenantId)(tenantId);
         this.channel = channel;
         this.keyHash = keyHash;
         this.active = true;
