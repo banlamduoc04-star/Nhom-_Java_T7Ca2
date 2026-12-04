@@ -1,8 +1,8 @@
 package com.oism.infrastructure.security;
 
-import com.oism.application.order.ChannelCredentialService;
-import com.oism.web.error.RestAccessDeniedHandler;
-import com.oism.web.error.RestAuthenticationEntryPoint;
+import java.util.Arrays;
+import java.util.List;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,16 +21,16 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.util.Arrays;
-import java.util.List;
+import com.oism.application.order.ChannelCredentialService;
+import com.oism.web.error.RestAccessDeniedHandler;
+import com.oism.web.error.RestAuthenticationEntryPoint;
 
-/** Bao mat stateless: JWT, phan quyen bang @PreAuthorize, CORS cho frontend Vite (NFR-SEC). */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
 
-        private static final String[] PUBLIC_POST = {
+    private static final String[] PUBLIC_POST = {
             "/api/v1/auth/register", "/api/v1/auth/login",
             "/api/v1/auth/refresh"
     };
@@ -53,10 +53,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
                         .requestMatchers(PUBLIC_DOCS).permitAll()
-                        // FR-SIM-01: webhook san chi chap nhan API key cua tenant (X-Api-Key), khong dung JWT
-                        .requestMatchers(HttpMethod.POST, WebhookApiKeyFilter.WEBHOOK_PATH_PREFIX + "*")
+                        .requestMatchers(HttpMethod.POST, WebhookApiKeyFilter.WEBHOOK_PATH_PREFIX + "**")
                         .hasRole(WebhookApiKeyFilter.ROLE_WEBHOOK)
-                        .requestMatchers(WebhookApiKeyFilter.WEBHOOK_PATH_PREFIX + "**").denyAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new WebhookApiKeyFilter(channelCredentialService), JwtAuthenticationFilter.class);
