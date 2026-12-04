@@ -1,7 +1,11 @@
 package com.oism.integration;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -10,20 +14,16 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.containers.PostgreSQLContainer;
-
-import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.testcontainers.containers.PostgreSQLContainer;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -50,6 +50,41 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     protected ObjectMapper json;
+    // Tự động chuyển đổi payload cũ (có skuId) sang JSON thô của Shopee/TikTok
+    protected JsonNode webhook(String channel, String apiKey, Map<String, Object> oldPayload, int status) {
+        try {
+            String externalOrderId = (String) oldPayload.get("externalOrderId");
+            List<Map<String, Object>> items = (List<Map<String, Object>>) oldPayload.get("items");
+
+            // Chuyển đổi sang cấu trúc JSON của sàn
+            Map<String, Object> newPayload;
+            if ("SHOPEE".equalsIgnoreCase(channel)) {
+                List<Map<String, Object>> shopeeItems = items.stream().map(item -> Map.of(
+                        "model_sku", item.get("skuId").toString(),
+                        "quantity", item.get("quantity")
+                )).toList();
+                newPayload = Map.of("ordersn", externalOrderId, "item_list", shopeeItems);
+            } else if ("TIKTOK".equalsIgnoreCase(channel)) {
+                List<Map<String, Object>> tiktokItems = items.stream().map(item -> Map.of(
+                        "seller_sku", item.get("skuId").toString(),
+                        "quantity", item.get("quantity")
+                )).toList();
+                newPayload = Map.of("order_id", externalOrderId, "line_items", tiktokItems);
+            } else {
+                newPayload = oldPayload;
+            }
+
+            MockHttpServletRequestBuilder builder = post("/api/v1/webhooks/" + channel)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(newPayload));
+            if (apiKey != null) {
+                builder.header("X-Api-Key", apiKey);
+            }
+            return body(call(builder, null, null, status));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     /** Tenant moi: tra ve token Owner, tenantId, id chi nhanh mac dinh. */
     protected Session newTenant() {
