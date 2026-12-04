@@ -36,12 +36,9 @@ backend/target/
 frontend-*/node_modules/
 frontend-*/dist/
 
-# Postman & Playwright E2E (chi dung local, khong day len GitHub)
+# Postman & Playwright E2E: postman/ va e2e/ duoc commit vi CI (job e2e) chay chung; chi bo qua thu muc tam
 .postman/
-postman/
-e2e/
-
-# Du lieu mau: danh sach tai khoan sinh ra (chi giu tren may)
-scripts/du-lieu-mau/tai-khoan.local.md
-scripts/du-lieu-mau/*.sql
-scripts/du-lieu-mau/__pycache__/
+e2e/node_modules/
+e2e/reports/
+e2e/playwright-report/
+e2e/test-results/

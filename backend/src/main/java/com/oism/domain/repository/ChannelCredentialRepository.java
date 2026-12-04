@@ -14,7 +14,7 @@ public interface ChannelCredentialRepository extends JpaRepository<ChannelCreden
      * Ngoai le co chu dich cua quy tac "moi truy van co tenantId" (Chuan muc 7.1): webhook chua biet tenant,
      * tenant duoc suy ra tu chinh API key (Ke hoach muc 4 - "Webhook lay tenantId tu API key").
      */
-    Optional<ChannelCredential> findByApiKeyHashAndChannelAndActiveTrue(String apiKeyHash, OrderChannel channel);
+    Optional<ChannelCredential> findByKeyHashAndChannelAndActiveTrue(String apiKeyHash, OrderChannel channel);
 
     Optional<ChannelCredential> findByTenantIdAndChannelAndActiveTrue(UUID tenantId, OrderChannel channel);
 

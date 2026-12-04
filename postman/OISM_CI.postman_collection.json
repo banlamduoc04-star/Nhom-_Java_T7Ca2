@@ -1,0 +1,4024 @@
+{
+  "info": {
+    "name": "OISM CI - AUTH, tenant, webhook (key, thu hồi, HMAC)",
+    "description": "Chạy bằng Newman trong CI (.github/workflows/ci.yml, job e2e) trên bản Docker Compose. Mỗi lần chạy tự tạo cửa hàng mới (runId) nên không phụ thuộc dữ liệu mẫu và chạy lại được nhiều lần. Biến baseUrl lấy từ environment hoặc --env-var baseUrl=...",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Sức khỏe hệ thống",
+      "item": [
+        {
+          "name": "GET /actuator/health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const run = Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);",
+                  "pm.collectionVariables.set('runId', run);",
+                  "pm.collectionVariables.set('password', 'Ci@12345678');",
+                  "pm.collectionVariables.set('ownerEmail', 'owner.' + run + '@ci.oism.vn');",
+                  "pm.collectionVariables.set('ownerBEmail', 'ownerb.' + run + '@ci.oism.vn');",
+                  "pm.collectionVariables.set('staffEmail', 'staff.' + run + '@ci.oism.vn');",
+                  "pm.collectionVariables.set('cashierEmail', 'cashier.' + run + '@ci.oism.vn');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('status UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. AUTH (FR-AUTH-01, 02, NFR-SEC-01)",
+      "item": [
+        {
+          "name": "Đăng ký cửa hàng (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeName\": \"Shop CI {{runId}}\",\n  \"fullName\": \"Chu Shop CI\",\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test('có tenantId, userId, branchId', () => pm.expect(j).to.include.keys('tenantId', 'userId', 'branchId'));",
+                  "pm.collectionVariables.set('tenantA', j.tenantId);",
+                  "pm.collectionVariables.set('branchA', j.branchId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng ký trùng email viết hoa (409 AU40901)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeName\": \"Shop Trung\",\n  \"fullName\": \"Chu\",\n  \"email\": \"{{ownerEmailUpper}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('ownerEmailUpper', pm.collectionVariables.get('ownerEmail').toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode AU40901', () => pm.expect(pm.response.json().errorCode).to.eql('AU40901'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng ký sai dữ liệu (400 AU40001, 3 lỗi chi tiết)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeName\": \"\",\n  \"fullName\": \"Chu\",\n  \"email\": \"khong-phai-email\",\n  \"password\": \"123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errorCode AU40001', () => pm.expect(pm.response.json().errorCode).to.eql('AU40001'));",
+                  "pm.test('details 3 trường', () => pm.expect(pm.response.json().details.length).to.eql(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập sai mật khẩu (401 AU40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{ownerEmail}}\",\n  \"password\": \"sai-mat-khau\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập email không tồn tại (401 AU40101, cùng thông báo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"khong-ton-tai@ci.oism.vn\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập Owner (200, access 60 phút, refresh 7 ngày)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{ownerEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('Bearer, 3600 s, 604800 s', () => { pm.expect(j.tokenType).to.eql('Bearer'); pm.expect(j.accessExpiresIn).to.eql(3600); pm.expect(j.refreshExpiresIn).to.eql(604800); });",
+                  "pm.collectionVariables.set('ownerToken', j.accessToken);",
+                  "pm.collectionVariables.set('ownerRefresh', j.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /me không token (401 AU40101)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /me token sai (401 AU40101)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSai}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('tokenSai', 'token.sai.hoan.toan');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /me Owner (200, đúng tenant)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('role OWNER, đúng tenant', () => { pm.expect(j.role).to.eql('OWNER'); pm.expect(j.tenantId).to.eql(pm.collectionVariables.get('tenantA')); });",
+                  "pm.collectionVariables.set('ownerId', j.userId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh xoay vòng (200, token mới khác token cũ)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{ownerRefresh}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('refresh token đổi', () => pm.expect(j.refreshToken).to.not.eql(pm.collectionVariables.get('ownerRefresh')));",
+                  "pm.collectionVariables.set('ownerRefreshOld', pm.collectionVariables.get('ownerRefresh'));",
+                  "pm.collectionVariables.set('ownerRefresh', j.refreshToken);",
+                  "pm.collectionVariables.set('ownerToken', j.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dùng lại refresh token cũ (401 AU40101, phát hiện đánh cắp)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{ownerRefreshOld}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh token mới cũng bị thu hồi sau khi phát hiện dùng lại (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{ownerRefresh}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập lại Owner (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{ownerEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set('ownerToken', j.accessToken);",
+                  "pm.collectionVariables.set('ownerRefresh', j.refreshToken);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. RBAC và nhân viên (FR-AUTH-03, 05)",
+      "item": [
+        {
+          "name": "Owner tạo Cashier không gán chi nhánh (400 AU40001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{cashierEmail}}\",\n  \"password\": \"{{password}}\",\n  \"fullName\": \"Thu ngan CI\",\n  \"role\": \"CASHIER\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errorCode AU40001', () => pm.expect(pm.response.json().errorCode).to.eql('AU40001'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner tạo tài khoản role OWNER (400 AU40001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"x.{{runId}}@ci.oism.vn\",\n  \"password\": \"{{password}}\",\n  \"fullName\": \"Owner phu\",\n  \"role\": \"OWNER\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errorCode AU40001', () => pm.expect(pm.response.json().errorCode).to.eql('AU40001'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner tạo Staff (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{password}}\",\n  \"fullName\": \"Nhan vien CI\",\n  \"role\": \"STAFF\",\n  \"branchId\": \"{{branchA}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('staffId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner tạo Cashier (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{cashierEmail}}\",\n  \"password\": \"{{password}}\",\n  \"fullName\": \"Thu ngan CI\",\n  \"role\": \"CASHIER\",\n  \"branchId\": \"{{branchA}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('cashierId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner tạo trùng email (409 AU40901)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{password}}\",\n  \"fullName\": \"Trung\",\n  \"role\": \"STAFF\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode AU40901', () => pm.expect(pm.response.json().errorCode).to.eql('AU40901'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập Staff (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{staffEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('staffToken', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập Cashier (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{cashierEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('cashierToken', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Staff tạo chi nhánh (403 AU40301)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staffToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Khong duoc\",\n  \"type\": \"STORE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('errorCode AU40301', () => pm.expect(pm.response.json().errorCode).to.eql('AU40301'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cashier xem danh sách nhân viên (403 AU40301)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cashierToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('errorCode AU40301', () => pm.expect(pm.response.json().errorCode).to.eql('AU40301'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cashier xem /me (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cashierToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Staff xem chi nhánh (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staffToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner khóa Cashier (200, active=false)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/{{cashierId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{cashierId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('active=false', () => pm.expect(pm.response.json().active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cashier bị khóa đăng nhập (403 AU40302)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{cashierEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('errorCode AU40302', () => pm.expect(pm.response.json().errorCode).to.eql('AU40302'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner mở khóa Cashier (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/{{cashierId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{cashierId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner khóa chính mình (403 AU40301)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/{{ownerId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{ownerId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('errorCode AU40301', () => pm.expect(pm.response.json().errorCode).to.eql('AU40301'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Chi nhánh/kho (FR-AUTH-04)",
+      "item": [
+        {
+          "name": "Owner tạo kho (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Kho Tong {{runId}}\",\n  \"type\": \"WAREHOUSE\",\n  \"address\": \"Q7\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('warehouseA', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Trùng tên khác hoa thường (409 AU40901)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"kho tong {{runId}}\",\n  \"type\": \"STORE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode AU40901', () => pm.expect(pm.response.json().errorCode).to.eql('AU40901'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thiếu loại chi nhánh (400 AU40001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Thieu loai\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errorCode AU40001', () => pm.expect(pm.response.json().errorCode).to.eql('AU40001'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sửa kho (200)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches/{{warehouseA}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches",
+                "{{warehouseA}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Kho Moi {{runId}}\",\n  \"type\": \"WAREHOUSE\",\n  \"address\": \"Q7 - moi\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('đổi tên', () => pm.expect(pm.response.json().name).to.include('Kho Moi'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ẩn kho trống (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches/{{warehouseA}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches",
+                "{{warehouseA}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('active=false', () => pm.expect(pm.response.json().active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ẩn chi nhánh hoạt động cuối cùng (409 AU40903)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches/{{branchA}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches",
+                "{{branchA}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode AU40903', () => pm.expect(pm.response.json().errorCode).to.eql('AU40903'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hiện lại kho (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches/{{warehouseA}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches",
+                "{{warehouseA}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Cô lập đa cửa hàng (NFR-TENANT-01)",
+      "item": [
+        {
+          "name": "Đăng ký cửa hàng B (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeName\": \"Shop B {{runId}}\",\n  \"fullName\": \"Chu B\",\n  \"email\": \"{{ownerBEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('branchB', pm.response.json().branchId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập Owner B (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{ownerBEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('ownerBToken', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B ẩn chi nhánh của A (404 AU40401)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerBToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches/{{warehouseA}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches",
+                "{{warehouseA}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('errorCode AU40401', () => pm.expect(pm.response.json().errorCode).to.eql('AU40401'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B sửa chi nhánh của A (404 AU40401)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerBToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches/{{warehouseA}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches",
+                "{{warehouseA}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Doi ten\",\n  \"type\": \"STORE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('errorCode AU40401', () => pm.expect(pm.response.json().errorCode).to.eql('AU40401'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B khóa nhân viên của A (404 AU40401)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerBToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/{{staffId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{staffId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('errorCode AU40401', () => pm.expect(pm.response.json().errorCode).to.eql('AU40401'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B chỉ thấy chi nhánh của mình",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerBToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('1 chi nhánh', () => pm.expect(pm.response.json().length).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B chỉ thấy tài khoản của mình",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerBToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('1 tài khoản', () => pm.expect(pm.response.json().length).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Chuẩn bị hàng cho webhook",
+      "item": [
+        {
+          "name": "Tạo sản phẩm 1 SKU (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"San Pham CI\",\n  \"hasVariants\": false,\n  \"skus\": [\n    {\n      \"code\": \"CI-{{runId}}\",\n      \"retailPrice\": \"100000\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('skuId', pm.response.json().skus[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tạo phiếu nhập nháp (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/purchase-receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-receipts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"branchId\": \"{{branchA}}\",\n  \"items\": [\n    {\n      \"skuId\": \"{{skuId}}\",\n      \"quantity\": 50,\n      \"unitPrice\": \"60000\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('receiptId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Xác nhận phiếu nhập (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/purchase-receipts/{{receiptId}}/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-receipts",
+                "{{receiptId}}",
+                "confirm"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Webhook: API key và thu hồi (FR-SIM-01)",
+      "item": [
+        {
+          "name": "Xem trạng thái key (200, chưa cấu hình)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('2 sàn, chưa có key, không lộ key', () => { pm.expect(j.length).to.eql(2); j.forEach(k => { pm.expect(k.configured).to.eql(false); pm.expect(k).to.not.have.property('apiKey'); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sinh key cho sàn không hỗ trợ (400 OD40001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/POS",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "POS"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errorCode OD40001', () => pm.expect(pm.response.json().errorCode).to.eql('OD40001'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Staff sinh key (403 AU40301)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staffToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('errorCode AU40301', () => pm.expect(pm.response.json().errorCode).to.eql('AU40301'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner sinh key Shopee không chữ ký (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test('oism_..., không bật chữ ký', () => { pm.expect(j.apiKey).to.match(/^oism_/); pm.expect(j.signatureRequired).to.eql(false); pm.expect(j.signingSecret).to.eql(null); });",
+                  "pm.collectionVariables.set('shopeeKey', j.apiKey);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Webhook không key, body rỗng (401 OD40101 trước validate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/shopee",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "shopee"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Webhook sai key (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tokenSai}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/shopee",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "shopee"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('whBody', JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'X-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Webhook key Shopee gọi kênh TikTok (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{shopeeKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('whBody', JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'SP-X-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Webhook đúng key (201, RESERVED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{shopeeKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/shopee",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "shopee"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('whBody', JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'SP-1-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test('RESERVED, kênh SHOPEE', () => { pm.expect(j.status).to.eql('RESERVED'); pm.expect(j.channel).to.eql('SHOPEE'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Webhook gửi lại cùng mã đơn (409 OD40902)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{shopeeKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/shopee",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "shopee"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('whBody', JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'SP-1-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode OD40902', () => pm.expect(pm.response.json().errorCode).to.eql('OD40902'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Staff thu hồi key (403 AU40301)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staffToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('errorCode AU40301', () => pm.expect(pm.response.json().errorCode).to.eql('AU40301'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thu hồi key không token (401 AU40101)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thu hồi key sàn không hỗ trợ (400 OD40001)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/POS",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "POS"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errorCode OD40001', () => pm.expect(pm.response.json().errorCode).to.eql('OD40001'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner thu hồi key Shopee (204, không cần sinh key mới)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));",
+                  "pm.test('không có body', () => pm.expect(pm.response.text()).to.eql(''));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Webhook dùng key đã thu hồi (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{shopeeKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/shopee",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "shopee"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('whBody', JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'SP-2-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thu hồi lần nữa vẫn 204 (idempotent)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Xem trạng thái key sau thu hồi (Shopee chưa cấu hình)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json().find(k => k.channel === 'SHOPEE');",
+                  "pm.test('SHOPEE configured=false', () => pm.expect(s.configured).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B thu hồi key không ảnh hưởng A: A sinh key mới (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('shopeeKey2', pm.response.json().apiKey);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B thu hồi key Shopee của B (204)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerBToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/SHOPEE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "SHOPEE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Key mới của A vẫn dùng được (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{shopeeKey2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/shopee",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "shopee"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('whBody', JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'SP-3-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Webhook: chữ ký HMAC và chống phát lại (FR-SIM-01)",
+      "item": [
+        {
+          "name": "Owner sinh key TikTok bật chữ ký (201, có signingSecret)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/TIKTOK",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "TIKTOK"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requireSignature\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test('bật chữ ký, whsec_ trả một lần', () => { pm.expect(j.signatureRequired).to.eql(true); pm.expect(j.signingSecret).to.match(/^whsec_/); });",
+                  "pm.collectionVariables.set('tiktokKey', j.apiKey);",
+                  "pm.collectionVariables.set('tiktokSecret', j.signingSecret);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Danh sách key không lộ bí mật ký",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json().find(k => k.channel === 'TIKTOK');",
+                  "pm.test('TIKTOK signatureRequired, không có signingSecret/apiKey', () => { pm.expect(t.signatureRequired).to.eql(true); pm.expect(t).to.not.have.property('signingSecret'); pm.expect(t).to.not.have.property('apiKey'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thiếu chữ ký (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'nosig';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-NOSIG-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sai bí mật ký (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'wrongsecret';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-WRONG-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Body bị sửa sau khi ký (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'tampered';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-TAMPER-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Timestamp quá hạn 1 giờ, chữ ký đúng (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'stale';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-STALE-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chữ ký đúng dạng sha256=<hex> (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'ok';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-1-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('RESERVED, kênh TIKTOK', () => { pm.expect(pm.response.json().status).to.eql('RESERVED'); pm.expect(pm.response.json().channel).to.eql('TIKTOK'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chữ ký đúng dạng hex trần (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'barehex';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-2-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Phát lại gói hợp lệ: chống trùng đơn (409 OD40902)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'ok';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-1-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode OD40902', () => pm.expect(pm.response.json().errorCode).to.eql('OD40902'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chữ ký sai + body rỗng vẫn 401, không phải 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner thu hồi key TikTok (204)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/TIKTOK",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "TIKTOK"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chữ ký đúng nhưng key đã thu hồi (401 OD40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cjs = require('crypto-js');",
+                  "const mode = 'ok';",
+                  "const ts = mode === 'stale' ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-3-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]});",
+                  "pm.collectionVariables.set('whBody', body);",
+                  "let signedOver = body;",
+                  "if (mode === 'tampered') { signedOver = body.replace('\"quantity\":1', '\"quantity\":2'); }",
+                  "const secret = mode === 'wrongsecret' ? 'whsec_khac' : pm.collectionVariables.get('tiktokSecret');",
+                  "const sig = cjs.HmacSHA256(ts + '.' + signedOver, secret).toString(cjs.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Timestamp', value: String(ts) });",
+                  "if (mode !== 'nosig') { pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: (mode === 'barehex' ? '' : 'sha256=') + sig }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode OD40101', () => pm.expect(pm.response.json().errorCode).to.eql('OD40101'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sinh lại key TikTok không bật chữ ký (201, chỉ cần X-Api-Key)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/channel-keys/TIKTOK",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "channel-keys",
+                "TIKTOK"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test('không bật chữ ký', () => { pm.expect(j.signatureRequired).to.eql(false); pm.expect(j.signingSecret).to.eql(null); });",
+                  "pm.collectionVariables.set('tiktokPlainKey', j.apiKey);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Key không chữ ký dùng như cũ (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Api-Key",
+                "value": "{{tiktokPlainKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/tiktok",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "tiktok"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{whBody}}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('whBody', JSON.stringify({branchId: pm.collectionVariables.get('branchA'), externalOrderId: 'TT-4-' + pm.collectionVariables.get('runId'), customerName: 'Khach CI', items: [{skuId: pm.collectionVariables.get('skuId'), quantity: 1}]}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8. Đăng xuất và đổi mật khẩu (NFR-SEC-01)",
+      "item": [
+        {
+          "name": "Đổi mật khẩu sai mật khẩu hiện tại (400 AU40001)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staffToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"sai\",\n  \"newPassword\": \"Moi@12345678\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errorCode AU40001', () => pm.expect(pm.response.json().errorCode).to.eql('AU40001'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập Owner lấy refresh token (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{ownerEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('ownerToken', pm.response.json().accessToken);",
+                  "pm.collectionVariables.set('ownerRefresh', pm.response.json().refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng xuất (204)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{ownerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{ownerRefresh}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh token sau đăng xuất (401 AU40101)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{ownerRefresh}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode AU40101', () => pm.expect(pm.response.json().errorCode).to.eql('AU40101'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ]
+}

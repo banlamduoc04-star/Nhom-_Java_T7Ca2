@@ -33,6 +33,11 @@ oism:
     access-ttl-minutes: 60
   cors:
     allowed-origins: ${OISM_CORS_ORIGINS:http://localhost:5173}
+  webhook:
+    # Khoa ma hoa bi mat ky HMAC (>= 32 ky tu). De trong = chua cho bat chu ky khi sinh API key.
+    signing-key: ${OISM_WEBHOOK_SIGNING_KEY:}
+    signature-tolerance-seconds: 300   # chong phat lai: timestamp lech toi da 5 phut
+    max-body-bytes: 1048576            # body toi da duoc doc san de tinh HMAC (1 MiB)
   seed:
     enabled: ${OISM_SEED_ENABLED:false}   # true: nap du lieu mau demo (2 tenant, 50 SKU...)
 

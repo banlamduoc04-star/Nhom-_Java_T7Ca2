@@ -1,0 +1,17 @@
+{
+  "name": "oism-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Newman (Postman) + Playwright E2E chạy trên bản Docker Compose của OISM (xem .github/workflows/ci.yml, job e2e)",
+  "scripts": {
+    "newman": "node scripts/run-newman.mjs",
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1",
+    "@types/node": "^22.10.0",
+    "newman": "^6.2.1",
+    "typescript": "^5.6.0"
+  }
+}

@@ -197,4 +197,16 @@ Chưa làm: ánh xạ payload riêng cho từng sàn Shopee/TikTok (FR-SIM-01) �
 
 - NFR-SEC-01: cấu hình HTTPS khi triển khai. NFR-USA-01: đo tỷ lệ sẵn sàng. NFR-PERF-01: đo tải song song bằng JMeter.
 - Test tự động cho F2/Esc, cài đặt PWA, in tem mã vạch, màn Simulator trên Admin.
-- Đưa Postman và E2E vào CI (cần dựng Docker trong pipeline).
+- ~~Đưa Postman và E2E vào CI~~ — đã làm 04/12/2026, xem mục dưới (chờ lần chạy xanh đầu tiên trên GitHub Actions).
+- Webhook bảo mật: Giai đoạn 1 đã xong (thu hồi key, HMAC), xem mục dưới. Còn mở: nút thu hồi và bật chữ ký trên trang Cài đặt của Admin (hiện chỉ có API).
+
+## Bổ sung sau Giai đoạn 5 (04/12/2026) - M2
+
+| # | Việc | Cách làm | Kiểm chứng |
+|---|---|---|---|
+| A | Owner thu hồi API key không cần sinh key mới | `DELETE /api/v1/settings/channel-keys/{channel}` trả 204, idempotent; sàn không hỗ trợ 400 `OD40001`; không phải Owner 403 `AU40301`. `ChannelCredentialService.revoke` | `ChannelCredentialServiceTest`, `WebhookIT` (+2), Newman mục 6 |
+| B | Chữ ký HMAC cho webhook | `POST /settings/channel-keys/{channel}` nhận body tùy chọn `{"requireSignature":true}`, trả thêm `signingSecret` (`whsec_...`, một lần). Webhook phải gửi `X-Webhook-Timestamp` (epoch giây) và `X-Webhook-Signature` (`sha256=<hex>` hoặc hex) = HMAC-SHA256 của `<timestamp>.<body thô>`; lệch giờ quá 300 s bị từ chối. Thiếu/sai chữ ký, quá hạn, body quá 1 MiB: 401 `OD40101` ngay ở filter, trước khi controller đọc body; `TenantContext` chỉ đặt sau khi xác thực đủ key và chữ ký. Key không bật chữ ký chạy như cũ | `WebhookSignatureVerifierTest`, `WebhookApiKeyFilterTest`, `WebhookIT` (+4), Newman mục 7 |
+| C | Lưu bí mật ký | HMAC cần bí mật dạng rõ nên không thể chỉ lưu bản băm như API key: lưu mã hóa AES-256-GCM (`SecretCipher`, cột `channel_credential.signing_secret_enc`, migration `V13`), khóa lấy từ biến `OISM_WEBHOOK_SIGNING_KEY` (>= 32 ký tự). Chưa cấu hình khóa: bật chữ ký trả 500 `SY50001`; không giải mã được: từ chối webhook, không hạ xuống chế độ chỉ cần key | `SecretCipherTest`, `ChannelCredentialServiceTest` |
+| D | Newman và Playwright trong CI | Job `e2e` ở `ci.yml`: `docker compose --profile frontend up --build --wait` (`OISM_SEED_ENABLED=true`) -> `e2e/scripts/wait-for-stack.mjs` -> Newman (`postman/*.postman_collection.json`) -> Playwright (`e2e/`, project admin-desktop, pos-desktop, pos-tablet, pos-mobile). Luôn upload báo cáo JUnit/HTML/trace, log compose khi lỗi, `down -v` cuối job | Xem giới hạn dưới |
+
+Giới hạn đã biết: (1) Chưa có lần chạy thật trên GitHub Actions; phần đã chạy: `OISM_CI` (83 request, 143 assertion) trên server giả đúng hợp đồng API, bộ xác thực HMAC và mã hóa bằng chương trình Java riêng (24/24, chữ ký khớp `openssl`). Test Java mới và test Playwright chưa chạy (kiểm tra kiểu và liệt kê test: đạt). (2) Chống phát lại chỉ bằng cửa sổ thời gian; gói hợp lệ gửi lại trong cửa sổ bị chặn bởi ràng buộc trùng mã đơn sàn (409 `OD40902`). (3) Muốn đổi sang bật/tắt chữ ký cho key đang dùng phải sinh key mới. (4) Muốn job `e2e` chặn merge, thêm "E2E (Docker Compose + Newman + Playwright)" vào branch protection trên GitHub.

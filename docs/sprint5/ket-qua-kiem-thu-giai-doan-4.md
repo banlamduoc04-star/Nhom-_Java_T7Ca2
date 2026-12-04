@@ -64,5 +64,5 @@ Cách chạy lại: tạo tenant qua API, rồi `psql -v tenant_id=<uuid> -f bac
 
 ## 5. Chưa làm / giới hạn
 
-- E2E và Postman cần bản Docker đang chạy, **chưa đưa vào CI** (CI hiện chạy build, unit, tích hợp, cổng coverage).
+- E2E và Postman cần bản Docker đang chạy. Từ 04/12/2026 đã có job `e2e` trong `.github/workflows/ci.yml`: dựng `docker compose --profile frontend` (có dữ liệu mẫu), chạy Newman cho mọi collection trong `postman/` (`OISM_CI`: AUTH, tenant, webhook key, thu hồi, HMAC) rồi Playwright trong `e2e/` (Admin 1 cỡ, POS 3 cỡ). Bộ `OISM_Core_Auth_Inv_Ord_Pos_Sim` (100 request) và các test Playwright cũ ghi ở mục 4 chỉ có trên máy tác giả, **chưa nằm trong git**; bỏ file `*.postman_collection.json` vào `postman/` là CI tự chạy thêm. Job `e2e` chưa có lần chạy xanh trên GitHub Actions, xem `ke-hoach-sua-loi-sprint5.md` mục "Bổ sung sau Giai đoạn 5".
 - Số đo hiệu năng trên một máy phát triển (Docker Desktop, Windows); chưa đo bằng JMeter/tải song song nhiều người dùng.

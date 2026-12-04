@@ -2,6 +2,8 @@
 oism:
   jwt:
     secret: ${OISM_JWT_SECRET:dev-only-secret-change-me-0123456789-abcdef}
+  webhook:
+    signing-key: ${OISM_WEBHOOK_SIGNING_KEY:dev-only-webhook-signing-key-0123456789-abcdef}
 
 logging:
   level:
