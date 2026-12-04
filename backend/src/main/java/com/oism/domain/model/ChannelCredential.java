@@ -15,7 +15,10 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "channel_credential")
-@Filter(name = TenantScopedEntity.TENANT_FILTER, condition = TenantScopedEntity.TENANT_FILTER_CONDITION)
+@Filter(
+        name = TenantScopedEntity.TENANT_FILTER,
+        condition = TenantScopedEntity.TENANT_FILTER_CONDITION
+)
 public class ChannelCredential extends TenantScopedEntity {
 
     @Enumerated(EnumType.STRING)
@@ -27,6 +30,12 @@ public class ChannelCredential extends TenantScopedEntity {
 
     @Column(name = "active", nullable = false)
     private boolean active = true;
+
+    @Column(name = "default_branch_id")
+    private UUID defaultBranchId;
+
+    @Column(name = "webhook_secret_hash", length = 64)
+    private String webhookSecretHash;
 
     protected ChannelCredential() {
     }
@@ -52,6 +61,7 @@ public class ChannelCredential extends TenantScopedEntity {
     public void deactivate() {
         this.active = false;
     }
+
     public UUID getDefaultBranchId() {
         return defaultBranchId;
     }
