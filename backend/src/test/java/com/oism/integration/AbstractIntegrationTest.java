@@ -50,6 +50,41 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     protected ObjectMapper json;
+    // Tự động chuyển đổi payload cũ (có skuId) sang JSON thô của Shopee/TikTok
+    protected JsonNode webhook(String channel, String apiKey, Map<String, Object> oldPayload, int status) {
+        try {
+            String externalOrderId = (String) oldPayload.get("externalOrderId");
+            List<Map<String, Object>> items = (List<Map<String, Object>>) oldPayload.get("items");
+
+            // Chuyển đổi sang cấu trúc JSON của sàn
+            Map<String, Object> newPayload;
+            if ("SHOPEE".equalsIgnoreCase(channel)) {
+                List<Map<String, Object>> shopeeItems = items.stream().map(item -> Map.of(
+                        "model_sku", item.get("skuId").toString(),
+                        "quantity", item.get("quantity")
+                )).toList();
+                newPayload = Map.of("ordersn", externalOrderId, "item_list", shopeeItems);
+            } else if ("TIKTOK".equalsIgnoreCase(channel)) {
+                List<Map<String, Object>> tiktokItems = items.stream().map(item -> Map.of(
+                        "seller_sku", item.get("skuId").toString(),
+                        "quantity", item.get("quantity")
+                )).toList();
+                newPayload = Map.of("order_id", externalOrderId, "line_items", tiktokItems);
+            } else {
+                newPayload = oldPayload;
+            }
+
+            MockHttpServletRequestBuilder builder = post("/api/v1/webhooks/" + channel)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(newPayload));
+            if (apiKey != null) {
+                builder.header("X-Api-Key", apiKey);
+            }
+            return body(call(builder, null, null, status));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     /** Tenant moi: tra ve token Owner, tenantId, id chi nhanh mac dinh. */
     protected Session newTenant() {
