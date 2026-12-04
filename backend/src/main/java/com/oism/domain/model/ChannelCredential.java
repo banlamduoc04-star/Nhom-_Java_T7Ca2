@@ -22,8 +22,8 @@ public class ChannelCredential extends TenantScopedEntity {
     @Column(name = "channel", nullable = false, length = 32)
     private OrderChannel channel;
 
-    @Column(name = "key_hash", nullable = false, length = 64)
-    private String keyHash;
+    @Column(name = "api_key_hash", nullable = false, length = 64)
+    private String apiKeyHash;
 
     @Column(name = "active", nullable = false)
     private boolean active = true;
@@ -41,10 +41,10 @@ public class ChannelCredential extends TenantScopedEntity {
     protected ChannelCredential() {
     }
 
-    public ChannelCredential(UUID tenantId, OrderChannel channel, String keyHash) {
+    public ChannelCredential(UUID tenantId, OrderChannel channel, String apiKeyHash) {
         super(tenantId);
         this.channel = channel;
-        this.keyHash = keyHash;
+        this.apiKeyHash = apiKeyHash;
         this.active = true;
     }
 
@@ -52,8 +52,8 @@ public class ChannelCredential extends TenantScopedEntity {
         return channel;
     }
 
-    public String getKeyHash() {
-        return keyHash;
+    public String getApiKeyHash() {
+        return apiKeyHash;
     }
 
     public boolean isActive() {

@@ -134,7 +134,7 @@ public class ChannelCredentialService {
         if (channel == null || !WEBHOOK_CHANNELS.contains(channel) || rawKey == null || rawKey.isBlank()) {
             return Optional.empty();
         }
-        return repository.findByKeyHashAndChannelAndActiveTrue(Sha256.hex(rawKey.trim()), channel)
+        return repository.findByApiKeyHashAndChannelAndActiveTrue(Sha256.hex(rawKey.trim()), channel)
                 .flatMap(c -> {
                     WebhookCaller caller = new WebhookCaller(c.getTenantId(), c.getChannel());
                     if (!c.isSigningRequired()) {

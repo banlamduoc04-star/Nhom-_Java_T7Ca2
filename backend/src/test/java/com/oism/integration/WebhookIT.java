@@ -277,13 +277,97 @@ class WebhookIT extends AbstractIntegrationTest {
         return mvc.perform(builder).andReturn().getResponse().getStatus();
     }
 
+    @Test
+    void validShopeeRawPayloadCreatesReservedOrder() {
+        Session owner = newTenant();
+        String skuCode = "SHOPEESKU" + UUID.randomUUID().toString().substring(0, 6);
+        stockedSkuByCode(owner, skuCode, 5);
+        String key = issueKey(owner, "SHOPEE");
+
+        Map<String, Object> rawPayload = Map.of(
+                "ordersn", "SP-RAW-1001",
+                "buyer_username", "Khach Shopee",
+                "recipient_address", Map.of("full_address", "123 Duong ABC", "phone", "0909123456"),
+                "item_list", List.of(Map.of("model_sku", skuCode, "model_quantity_purchased", 2))
+        );
+
+        JsonNode order = webhook("shopee", key, rawPayload, 201);
+        assertEquals("SHOPEE", order.get("channel").asText());
+        assertEquals("RESERVED", order.get("status").asText());
+        assertEquals("SP-RAW-1001", order.get("externalOrderId").asText());
+        GET(owner, "/api/v1/orders/" + order.get("id").asText(), 200);
+        GET(newTenant(), "/api/v1/orders/" + order.get("id").asText(), 404);
+    }
+
+    @Test
+    void validTikTokRawPayloadCreatesReservedOrder() {
+        Session owner = newTenant();
+        String skuCode = "TIKTOKSKU" + UUID.randomUUID().toString().substring(0, 6);
+        stockedSkuByCode(owner, skuCode, 5);
+        String key = issueKey(owner, "TIKTOK");
+
+        Map<String, Object> rawPayload = Map.of(
+                "order_id", "TT-RAW-1001",
+                "buyer_email", "khach@tiktok.com",
+                "shipping_address", "456 Duong XYZ",
+                "line_items", List.of(Map.of("seller_sku", skuCode, "quantity", 3))
+        );
+
+        JsonNode order = webhook("tiktok", key, rawPayload, 201);
+        assertEquals("TIKTOK", order.get("channel").asText());
+        assertEquals("RESERVED", order.get("status").asText());
+        assertEquals("TT-RAW-1001", order.get("externalOrderId").asText());
+    }
+
+    @Test
+    void cancelWebhookReleasesReservedStock() {
+        Session owner = newTenant();
+        String skuCode = "CANCELSKU" + UUID.randomUUID().toString().substring(0, 6);
+        String skuId = stockedSkuByCode(owner, skuCode, 5);
+        String key = issueKey(owner, "SHOPEE");
+
+        webhook("shopee", key, Map.of(
+                "ordersn", "SP-CANCEL-01",
+                "item_list", List.of(Map.of("model_sku", skuCode, "quantity", 2))
+        ), 201);
+
+        call(post("/api/v1/webhooks/shopee/cancel").header("X-Api-Key", key), null,
+                Map.of("externalOrderId", "SP-CANCEL-01", "reason", "Khach huy don"), 204);
+
+        JsonNode order = GET(owner, "/api/v1/orders?channel=SHOPEE", 200).get("content").get(0);
+        assertEquals("CANCELLED", order.get("status").asText());
+        JsonNode stock = GET(owner, "/api/v1/stock?skuId=" + skuId, 200).get("content").get(0);
+        assertEquals(0, stock.get("reserved").asInt());
+        assertEquals(5, stock.get("available").asInt());
+    }
+
+    @Test
+    void keyOfTenantACannotUseSkuCodeOfTenantB() {
+        Session a = newTenant();
+        Session b = newTenant();
+        String skuCodeB = "BSKU" + UUID.randomUUID().toString().substring(0, 6);
+        stockedSkuByCode(b, skuCodeB, 5);
+        String keyA = issueKey(a, "SHOPEE");
+
+        JsonNode error = webhook("shopee", keyA, Map.of(
+                "ordersn", "SP-CROSS-SKU",
+                "item_list", List.of(Map.of("model_sku", skuCodeB, "quantity", 1))
+        ), 404);
+        assertEquals("PR40401", error.get("errorCode").asText());
+    }
+
     private String issueKey(Session owner, String channel) {
         return POST(owner, "/api/v1/settings/channel-keys/" + channel, null, 201).get("apiKey").asText();
     }
 
     private String stockedSku(Session owner, String code, int qty) {
         String skuCode = code + "-" + UUID.randomUUID().toString().substring(0, 6);
-        String skuId = newProduct(owner, "San Pham " + code, skuCode, "100000").get("id").asText();
+        return stockedSkuByCode(owner, skuCode, qty);
+    }
+
+    private String stockedSkuByCode(Session owner, String skuCode, int qty) {
+        String safeProductName = "SanPham" + skuCode.replaceAll("[^a-zA-Z0-9]", "");
+        String skuId = newProduct(owner, safeProductName, skuCode, "100000").get("id").asText();
         confirmedReceipt(owner, skuId, qty, "60000");
         return skuId;
     }
@@ -291,13 +375,5 @@ class WebhookIT extends AbstractIntegrationTest {
     private static Map<String, Object> payload(String branchId, String externalId, String skuId, int qty) {
         return Map.of("branchId", branchId, "externalOrderId", externalId, "customerName", "Khach San",
                 "items", List.of(Map.of("skuId", skuId, "quantity", qty)));
-    }
-
-    private JsonNode webhook(String channel, String apiKey, Object payload, int status) {
-        MockHttpServletRequestBuilder builder = post("/api/v1/webhooks/" + channel);
-        if (apiKey != null) {
-            builder.header("X-Api-Key", apiKey);
-        }
-        return body(call(builder, null, payload, status));
     }
 }

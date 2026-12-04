@@ -147,8 +147,8 @@ public class DemoDataSeeder implements ApplicationRunner {
         OrderView shopeeOrder1 = orderService.createAndReserve(tenantId, reg.userId(), mainBranch, OrderChannel.SHOPEE,
                 "SHOPEE-VN-88231", "Nguyen Van An", "0912345678", "123 Le Loi, Quan 1, TP HCM",
                 List.of(new OrderLine(allSkus.get(0).id(), 2), new OrderLine(allSkus.get(1).id(), 1)));
-        orderService.confirm(tenantId, shopeeOrder1.id(), reg.userId());
-        orderService.complete(tenantId, shopeeOrder1.id(), reg.userId());
+        orderService.confirm(tenantId, reg.userId(), shopeeOrder1.id());
+        orderService.complete(tenantId, reg.userId(), shopeeOrder1.id());
 
         orderService.createAndReserve(tenantId, reg.userId(), mainBranch, OrderChannel.SHOPEE,
                 "SHOPEE-VN-88232", "Tran Thi Bich", "0912345679", "456 Nguyen Hue, Quan 1, TP HCM",
@@ -157,7 +157,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         OrderView tiktokOrder1 = orderService.createAndReserve(tenantId, reg.userId(), mainBranch, OrderChannel.TIKTOK,
                 "TIKTOK-VN-99411", "Le Hoang Nam", "0987654321", "789 Tran Hung Dao, Quan 5, TP HCM",
                 List.of(new OrderLine(allSkus.get(3).id(), 1)));
-        orderService.confirm(tenantId, tiktokOrder1.id(), reg.userId());
+        orderService.confirm(tenantId, reg.userId(), tiktokOrder1.id());
 
         orderService.createAndReserve(tenantId, reg.userId(), mainBranch, OrderChannel.TIKTOK,
                 "TIKTOK-VN-99412", "Pham Minh Chau", "0987654322", "12 Nguyen Thi Minh Khai, Quan 3, TP HCM",
@@ -166,7 +166,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         OrderView shopeeOrder2 = orderService.createAndReserve(tenantId, reg.userId(), mainBranch, OrderChannel.SHOPEE,
                 "SHOPEE-VN-77101", "Vo Thi Mai", "0933112233", "88 Hai Ba Trung, Quan 1, TP HCM",
                 List.of(new OrderLine(allSkus.get(5).id(), 1)));
-        orderService.confirm(tenantId, shopeeOrder2.id(), reg.userId());
+        orderService.confirm(tenantId, reg.userId(), shopeeOrder2.id());
     }
 
     private void seedTenantB() {

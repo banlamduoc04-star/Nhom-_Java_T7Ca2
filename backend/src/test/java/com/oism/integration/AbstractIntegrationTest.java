@@ -51,28 +51,10 @@ public abstract class AbstractIntegrationTest {
     @Autowired
     protected ObjectMapper json;
     // Tự động chuyển đổi payload cũ (có skuId) sang JSON thô của Shopee/TikTok
+    @SuppressWarnings("unchecked")
     protected JsonNode webhook(String channel, String apiKey, Map<String, Object> oldPayload, int status) {
         try {
-            String externalOrderId = (String) oldPayload.get("externalOrderId");
-            List<Map<String, Object>> items = (List<Map<String, Object>>) oldPayload.get("items");
-
-            // Chuyển đổi sang cấu trúc JSON của sàn
-            Map<String, Object> newPayload;
-            if ("SHOPEE".equalsIgnoreCase(channel)) {
-                List<Map<String, Object>> shopeeItems = items.stream().map(item -> Map.of(
-                        "model_sku", item.get("skuId").toString(),
-                        "quantity", item.get("quantity")
-                )).toList();
-                newPayload = Map.of("ordersn", externalOrderId, "item_list", shopeeItems);
-            } else if ("TIKTOK".equalsIgnoreCase(channel)) {
-                List<Map<String, Object>> tiktokItems = items.stream().map(item -> Map.of(
-                        "seller_sku", item.get("skuId").toString(),
-                        "quantity", item.get("quantity")
-                )).toList();
-                newPayload = Map.of("order_id", externalOrderId, "line_items", tiktokItems);
-            } else {
-                newPayload = oldPayload;
-            }
+            Map<String, Object> newPayload = toWebhookPayload(channel, oldPayload);
 
             MockHttpServletRequestBuilder builder = post("/api/v1/webhooks/" + channel)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -84,6 +66,41 @@ public abstract class AbstractIntegrationTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> toWebhookPayload(String channel, Map<String, Object> payload) {
+        if (payload == null || payload.isEmpty()
+                || payload.containsKey("ordersn") || payload.containsKey("order_id")
+                || payload.containsKey("item_list") || payload.containsKey("line_items")) {
+            return payload == null ? Map.of() : payload;
+        }
+        Object rawItems = payload.get("items");
+        if (!(rawItems instanceof List<?> itemList)) {
+            return payload;
+        }
+        Map<String, Object> mapped = new LinkedHashMap<>();
+        if (payload.containsKey("branchId")) {
+            mapped.put("branchId", payload.get("branchId"));
+        }
+        Object externalOrderId = payload.get("externalOrderId");
+        if ("SHOPEE".equalsIgnoreCase(channel)) {
+            mapped.put("ordersn", externalOrderId);
+            mapped.put("item_list", itemList.stream().map(entry -> {
+                Map<String, Object> item = (Map<String, Object>) entry;
+                return Map.of("model_sku", item.get("skuId").toString(), "quantity", item.get("quantity"));
+            }).toList());
+            return mapped;
+        }
+        if ("TIKTOK".equalsIgnoreCase(channel)) {
+            mapped.put("order_id", externalOrderId);
+            mapped.put("line_items", itemList.stream().map(entry -> {
+                Map<String, Object> item = (Map<String, Object>) entry;
+                return Map.of("seller_sku", item.get("skuId").toString(), "quantity", item.get("quantity"));
+            }).toList());
+            return mapped;
+        }
+        return payload;
     }
 
     /** Tenant moi: tra ve token Owner, tenantId, id chi nhanh mac dinh. */
