@@ -36,7 +36,7 @@ public class WebhookApiKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith(request.getContextPath() + WEBHOOK_PATH_PREFIX);
+        return !request.getRequestURI().startsWith(WEBHOOK_PATH_PREFIX);
     }
 
     @Override
