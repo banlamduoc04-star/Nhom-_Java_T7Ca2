@@ -64,3 +64,55 @@ jobs:
       - name: Unit test (chi POS co test)
         if: matrix.app == 'frontend-pos'
         run: npm test
+
+  # E2E tren Docker: dung ca he thong bang docker-compose.yml (Postgres + Backend + Admin + POS, co du lieu mau)
+  # roi chay Newman (API: AUTH, tenant, webhook key/thu hoi/HMAC) va Playwright (UI Admin + POS, 3 co man hinh).
+  e2e:
+    name: E2E (Docker Compose + Newman + Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OISM_SEED_ENABLED: 'true'
+      COMPOSE_PROJECT_NAME: oism-e2e
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Dung he thong (docker compose, build tu ma nguon)
+        working-directory: .
+        run: docker compose --profile frontend up -d --build --wait --wait-timeout 600
+      - run: npm ci
+      - name: Doi du lieu mau va giao dien san sang
+        run: node scripts/wait-for-stack.mjs
+      - name: Newman (Postman collection trong postman/)
+        run: npm run newman
+      - name: Cai trinh duyet Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Playwright E2E
+        run: npx playwright test
+      - name: Log cac container (khi that bai)
+        if: failure()
+        working-directory: .
+        run: |
+          mkdir -p e2e/reports
+          docker compose --profile frontend ps -a > e2e/reports/compose-ps.log 2>&1 || true
+          docker compose --profile frontend logs --no-color --tail=500 > e2e/reports/compose.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-reports
+          path: |
+            e2e/reports
+            e2e/playwright-report
+            e2e/test-results
+          if-no-files-found: ignore
+      - name: Tat he thong va xoa du lieu
+        if: always()
+        working-directory: .
+        run: docker compose --profile frontend down -v

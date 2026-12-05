@@ -14,13 +14,22 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
- * Xac thuc webhook san bang header X-Api-Key (FR-SIM-01; Ke hoach muc 4 "Webhook lay tenantId tu API key").
+ * Xac thuc webhook san (FR-SIM-01; Ke hoach muc 4 "Webhook lay tenantId tu API key").
  * Chay sau JwtAuthenticationFilter: tren duong dan webhook bo moi xac thuc JWT, chi chap nhan API key cua dung san.
- * Key thieu/sai -> khong xac thuc -> RestAuthenticationEntryPoint tra 401 OD40101 (truoc ca buoc validate body).
+ * <ol>
+ *   <li>X-Api-Key: tra key (bam SHA-256) -> tenant va san. Thieu/sai -> khong xac thuc.</li>
+ *   <li>Neu key bat chu ky HMAC: bat buoc X-Webhook-Signature + X-Webhook-Timestamp hop le
+ *       (HMAC-SHA256 cua "timestamp.body", timestamp trong cua so chong phat lai). Sai/thieu/qua han -> khong xac thuc.</li>
+ * </ol>
+ * Khong xac thuc -> RestAuthenticationEntryPoint tra 401 OD40101 truoc ca buoc validate body: controller chua doc body.
+ * TenantContext chi duoc dat khi xac thuc day du (key + chu ky) va duoc xoa o dau moi request.
+ * Body chi duoc doc san (toi da maxBodyBytes) khi key bat chu ky; request sau do duoc boc lai de controller doc duoc body.
  */
 public class WebhookApiKeyFilter extends OncePerRequestFilter {
 
@@ -29,9 +38,15 @@ public class WebhookApiKeyFilter extends OncePerRequestFilter {
     public static final String ROLE_WEBHOOK = "WEBHOOK";
 
     private final ChannelCredentialService channelCredentialService;
+    private final WebhookSignatureVerifier signatureVerifier;
+    private final long maxBodyBytes;
 
-    public WebhookApiKeyFilter(ChannelCredentialService channelCredentialService) {
+    public WebhookApiKeyFilter(ChannelCredentialService channelCredentialService,
+                               WebhookSignatureVerifier signatureVerifier,
+                               long maxBodyBytes) {
         this.channelCredentialService = channelCredentialService;
+        this.signatureVerifier = signatureVerifier;
+        this.maxBodyBytes = maxBodyBytes;
     }
 
     @Override
@@ -44,9 +59,37 @@ public class WebhookApiKeyFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         SecurityContextHolder.clearContext();
         TenantContext.clear();
-        channelCredentialService.authenticate(channelOf(request), request.getHeader(API_KEY_HEADER))
-                .ifPresent(this::authenticate);
-        chain.doFilter(request, response);
+
+        HttpServletRequest effective = request;
+        Optional<ChannelCredentialService.VerifiedKey> verified =
+                channelCredentialService.verify(channelOf(request), request.getHeader(API_KEY_HEADER));
+        if (verified.isPresent()) {
+            ChannelCredentialService.VerifiedKey key = verified.get();
+            if (key.signingSecret() == null) {
+                authenticate(key.caller());
+            } else {
+                byte[] body = readBody(request);
+                if (body != null && signatureVerifier.verify(key.signingSecret(),
+                        request.getHeader(WebhookSignatureVerifier.TIMESTAMP_HEADER),
+                        request.getHeader(WebhookSignatureVerifier.SIGNATURE_HEADER), body)) {
+                    authenticate(key.caller());
+                    effective = new CachedBodyHttpServletRequest(request, body);
+                }
+            }
+        }
+        chain.doFilter(effective, response);
+    }
+
+    /** Doc toan bo body toi da maxBodyBytes; vuot gioi han -> null (coi nhu chu ky khong hop le, khong dem bo nho vo han). */
+    private byte[] readBody(HttpServletRequest request) throws IOException {
+        long declared = request.getContentLengthLong();
+        if (declared > maxBodyBytes) {
+            return null;
+        }
+        try (InputStream in = request.getInputStream()) {
+            byte[] data = in.readNBytes((int) maxBodyBytes + 1);
+            return data.length > maxBodyBytes ? null : data;
+        }
     }
 
     private void authenticate(WebhookCaller caller) {

@@ -19,12 +19,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-/**
- * Bang chung tu dong cho test case Sprint 3: TC-ORD-05/06 (huy don giu / da xac nhan), TC-RSE-03 (khong deadlock
- * khi khoa SKU nguoc thu tu), TC-RSE-04 (tu huy don giu qua han), TC-TRN-04 (huy phieu chuyen nhap).
- */
 class OrderLifecycleIT extends AbstractIntegrationTest {
 
     @Autowired
@@ -78,11 +73,10 @@ class OrderLifecycleIT extends AbstractIntegrationTest {
                     : List.of(Map.of("skuId", skuB, "quantity", 1), Map.of("skuId", skuA, "quantity", 1));
             Callable<Integer> task = () -> {
                 go.await();
-                return mvc.perform(post("/api/v1/webhooks/shopee").header("X-Api-Key", key)
-                                .contentType("application/json")
-                                .content(json.writeValueAsString(Map.of("branchId", owner.branchId(),
-                                        "externalOrderId", "DL-" + n + "-" + UUID.randomUUID(), "items", items))))
-                        .andReturn().getResponse().getStatus();
+                // [SỬA] Dùng hàm helper webhook() thay vì call() trực tiếp
+                JsonNode result = webhook("shopee", key, Map.of("branchId", owner.branchId(),
+                        "externalOrderId", "DL-" + n + "-" + UUID.randomUUID(), "items", items), 201);
+                return 201; // Nếu không lỗi thì trả về 201
             };
             results.add(pool.submit(task));
         }
@@ -100,9 +94,10 @@ class OrderLifecycleIT extends AbstractIntegrationTest {
         Session owner = newTenant();
         String skuId = stockedSku(owner, 5);
         String key = POST(owner, "/api/v1/settings/channel-keys/TIKTOK", null, 201).get("apiKey").asText();
-        String orderId = body(call(post("/api/v1/webhooks/tiktok").header("X-Api-Key", key), null,
-                Map.of("branchId", owner.branchId(), "externalOrderId", "TT-EXP-1",
-                        "items", List.of(Map.of("skuId", skuId, "quantity", 2))), 201)).get("id").asText();
+        
+        // [SỬA] Dùng hàm helper webhook()
+        String orderId = webhook("tiktok", key, Map.of("branchId", owner.branchId(), "externalOrderId", "TT-EXP-1",
+                "items", List.of(Map.of("skuId", skuId, "quantity", 2))), 201).get("id").asText();
         assertStock(owner, skuId, 5, 2);
 
         // Gia lap da qua reserved_until roi chay dung ham tac vu nen goi moi phut (FR-SIM-03)

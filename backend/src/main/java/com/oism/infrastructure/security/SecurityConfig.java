@@ -21,6 +21,8 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 
@@ -43,7 +45,11 @@ public class SecurityConfig {
                                             JwtService jwtService,
                                             ChannelCredentialService channelCredentialService,
                                             RestAuthenticationEntryPoint entryPoint,
-                                            RestAccessDeniedHandler deniedHandler) throws Exception {
+                                            RestAccessDeniedHandler deniedHandler,
+                                            @Value("${oism.webhook.signature-tolerance-seconds:300}") long signatureToleranceSeconds,
+                                            @Value("${oism.webhook.max-body-bytes:1048576}") long webhookMaxBodyBytes) throws Exception {
+        WebhookSignatureVerifier signatureVerifier =
+                new WebhookSignatureVerifier(Duration.ofSeconds(signatureToleranceSeconds), Clock.systemUTC());
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -54,12 +60,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
                         .requestMatchers(PUBLIC_DOCS).permitAll()
                         // FR-SIM-01: webhook san chi chap nhan API key cua tenant (X-Api-Key), khong dung JWT
-                        .requestMatchers(HttpMethod.POST, WebhookApiKeyFilter.WEBHOOK_PATH_PREFIX + "*")
-                        .hasRole(WebhookApiKeyFilter.ROLE_WEBHOOK)
-                        .requestMatchers(WebhookApiKeyFilter.WEBHOOK_PATH_PREFIX + "**").denyAll()
+                        .requestMatchers(HttpMethod.POST, WebhookApiKeyFilter.WEBHOOK_PATH_PREFIX + "**").hasRole(WebhookApiKeyFilter.ROLE_WEBHOOK)
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(new WebhookApiKeyFilter(channelCredentialService), JwtAuthenticationFilter.class);
+                .addFilterAfter(new WebhookApiKeyFilter(channelCredentialService, signatureVerifier, webhookMaxBodyBytes),
+                        JwtAuthenticationFilter.class);
         return http.build();
     }
 
@@ -74,7 +79,8 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(Arrays.stream(allowedOrigins.split(",")).map(String::trim).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", WebhookApiKeyFilter.API_KEY_HEADER));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", WebhookApiKeyFilter.API_KEY_HEADER,
+                WebhookSignatureVerifier.SIGNATURE_HEADER, WebhookSignatureVerifier.TIMESTAMP_HEADER));
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

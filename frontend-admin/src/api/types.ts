@@ -269,12 +269,27 @@ export interface ChannelKeyView {
   channel: WebhookChannel
   configured: boolean
   createdAt: string | null
+  defaultBranchId?: string | null
 }
 
 /** Khop ChannelCredentialService.IssuedKey: key tho chi tra ve mot lan. */
 export interface IssuedChannelKey {
   channel: WebhookChannel
   apiKey: string
+  createdAt: string
+}
+
+export type WebhookEventStatus = 'SUCCESS' | 'PROCESSED' | 'FAILED' | 'DUPLICATE'
+
+export interface WebhookEventLog {
+  id: string
+  channel: WebhookChannel
+  externalOrderId: string | null
+  status: WebhookEventStatus | string
+  errorCode: string | null
+  errorMessage: string | null
+  payload: unknown
+  orderId: string | null
   createdAt: string
 }
 

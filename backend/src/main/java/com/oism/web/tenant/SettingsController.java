@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,6 +49,9 @@ public class SettingsController {
             Integer reservationMinutes
     ) {}
 
+    /** Body tuy chon cua POST channel-keys: bat chu ky HMAC cho key moi. */
+    public record IssueKeyRequest(Boolean requireSignature) {}
+
     @Operation(summary = "Xem cài đặt hiện tại của tenant")
     @PreAuthorize("hasRole('OWNER')")
     @GetMapping
@@ -72,11 +76,28 @@ public class SettingsController {
     }
 
     @Operation(summary = "(bổ sung FR-SIM-01) Sinh API key webhook mới cho sàn SHOPEE/TIKTOK - Owner. "
-            + "Key cũ của sàn đó hết hiệu lực; key mới chỉ hiển thị một lần. Lỗi: 400 OD40001 sàn không hỗ trợ")
+            + "Key cũ của sàn đó hết hiệu lực; key mới chỉ hiển thị một lần. "
+            + "Body tùy chọn {\"requireSignature\": true} bật chữ ký HMAC: trả thêm signingSecret (chỉ hiển thị một lần), "
+            + "webhook phải gửi X-Webhook-Signature + X-Webhook-Timestamp. "
+            + "Lỗi: 400 OD40001 sàn không hỗ trợ, 500 SY50001 máy chủ chưa cấu hình khóa ký")
     @PreAuthorize("hasRole('OWNER')")
     @PostMapping("/channel-keys/{channel}")
     public ResponseEntity<ChannelCredentialService.IssuedKey> issueChannelKey(
+            @AuthenticationPrincipal AuthenticatedUser user, @PathVariable OrderChannel channel,
+            @RequestBody(required = false) IssueKeyRequest request) {
+        boolean requireSignature = request != null && Boolean.TRUE.equals(request.requireSignature());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(channelCredentialService.issue(user.tenantId(), channel, requireSignature));
+    }
+
+    @Operation(summary = "(bổ sung FR-SIM-01) Thu hồi API key webhook của sàn SHOPEE/TIKTOK - Owner, không sinh key mới. "
+            + "Idempotent: chưa có key vẫn trả 204. Sau đó webhook dùng key cũ nhận 401 OD40101. "
+            + "Lỗi: 400 OD40001 sàn không hỗ trợ, 403 AU40301 không phải Owner")
+    @PreAuthorize("hasRole('OWNER')")
+    @DeleteMapping("/channel-keys/{channel}")
+    public ResponseEntity<Void> revokeChannelKey(
             @AuthenticationPrincipal AuthenticatedUser user, @PathVariable OrderChannel channel) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(channelCredentialService.issue(user.tenantId(), channel));
+        channelCredentialService.revoke(user.tenantId(), channel);
+        return ResponseEntity.noContent().build();
     }
 }

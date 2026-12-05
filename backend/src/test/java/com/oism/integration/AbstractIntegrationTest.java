@@ -1,7 +1,11 @@
 package com.oism.integration;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -10,20 +14,16 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.containers.PostgreSQLContainer;
-
-import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.testcontainers.containers.PostgreSQLContainer;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -50,6 +50,58 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     protected ObjectMapper json;
+    // Tự động chuyển đổi payload cũ (có skuId) sang JSON thô của Shopee/TikTok
+    @SuppressWarnings("unchecked")
+    protected JsonNode webhook(String channel, String apiKey, Map<String, Object> oldPayload, int status) {
+        try {
+            Map<String, Object> newPayload = toWebhookPayload(channel, oldPayload);
+
+            MockHttpServletRequestBuilder builder = post("/api/v1/webhooks/" + channel)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(newPayload));
+            if (apiKey != null) {
+                builder.header("X-Api-Key", apiKey);
+            }
+            return body(call(builder, null, null, status));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> toWebhookPayload(String channel, Map<String, Object> payload) {
+        if (payload == null || payload.isEmpty()
+                || payload.containsKey("ordersn") || payload.containsKey("order_id")
+                || payload.containsKey("item_list") || payload.containsKey("line_items")) {
+            return payload == null ? Map.of() : payload;
+        }
+        Object rawItems = payload.get("items");
+        if (!(rawItems instanceof List<?> itemList)) {
+            return payload;
+        }
+        Map<String, Object> mapped = new LinkedHashMap<>();
+        if (payload.containsKey("branchId")) {
+            mapped.put("branchId", payload.get("branchId"));
+        }
+        Object externalOrderId = payload.get("externalOrderId");
+        if ("SHOPEE".equalsIgnoreCase(channel)) {
+            mapped.put("ordersn", externalOrderId);
+            mapped.put("item_list", itemList.stream().map(entry -> {
+                Map<String, Object> item = (Map<String, Object>) entry;
+                return Map.of("model_sku", item.get("skuId").toString(), "quantity", item.get("quantity"));
+            }).toList());
+            return mapped;
+        }
+        if ("TIKTOK".equalsIgnoreCase(channel)) {
+            mapped.put("order_id", externalOrderId);
+            mapped.put("line_items", itemList.stream().map(entry -> {
+                Map<String, Object> item = (Map<String, Object>) entry;
+                return Map.of("seller_sku", item.get("skuId").toString(), "quantity", item.get("quantity"));
+            }).toList());
+            return mapped;
+        }
+        return payload;
+    }
 
     /** Tenant moi: tra ve token Owner, tenantId, id chi nhanh mac dinh. */
     protected Session newTenant() {
