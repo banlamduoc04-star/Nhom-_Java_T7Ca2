@@ -85,7 +85,7 @@ class ChannelCredentialServiceTest {
         assertTrue(issued.signingSecret().startsWith("whsec_"));
         ArgumentCaptor<ChannelCredential> saved = ArgumentCaptor.forClass(ChannelCredential.class);
         verify(repository).save(saved.capture());
-        assertEquals(Sha256.hex(issued.apiKey()), saved.getValue().getApiKeyHash());
+        assertEquals(Sha256.hex(issued.apiKey()), saved.getValue().getKeyHash());
         assertNotNull(saved.getValue().getSigningSecretEnc());
         assertFalse(saved.getValue().getSigningSecretEnc().contains(issued.signingSecret()));
         assertEquals(issued.signingSecret(), cipher.decrypt(saved.getValue().getSigningSecretEnc()));
@@ -105,8 +105,8 @@ class ChannelCredentialServiceTest {
         ChannelCredential plain = new ChannelCredential(tenantId, OrderChannel.SHOPEE, Sha256.hex("k1"));
         ChannelCredential signed = new ChannelCredential(tenantId, OrderChannel.SHOPEE, Sha256.hex("k2"));
         signed.requireSigning(cipher.encrypt("whsec_x"));
-        when(repository.findByApiKeyHashAndChannelAndActiveTrue(Sha256.hex("k1"), OrderChannel.SHOPEE)).thenReturn(Optional.of(plain));
-        when(repository.findByApiKeyHashAndChannelAndActiveTrue(Sha256.hex("k2"), OrderChannel.SHOPEE)).thenReturn(Optional.of(signed));
+        when(repository.findByKeyHashAndChannelAndActiveTrue(Sha256.hex("k1"), OrderChannel.SHOPEE)).thenReturn(Optional.of(plain));
+        when(repository.findByKeyHashAndChannelAndActiveTrue(Sha256.hex("k2"), OrderChannel.SHOPEE)).thenReturn(Optional.of(signed));
 
         assertNull(service.verify(OrderChannel.SHOPEE, "k1").orElseThrow().signingSecret());
         assertEquals("whsec_x", service.verify(OrderChannel.SHOPEE, "k2").orElseThrow().signingSecret());
@@ -117,7 +117,7 @@ class ChannelCredentialServiceTest {
     void verifyDeniesSignedKeyWhenSecretCannotBeDecrypted() {
         ChannelCredential signed = new ChannelCredential(tenantId, OrderChannel.TIKTOK, Sha256.hex("k"));
         signed.requireSigning(new SecretCipher("0123456789-0123456789-0123456789-yy").encrypt("whsec_x"));
-        when(repository.findByApiKeyHashAndChannelAndActiveTrue(Sha256.hex("k"), OrderChannel.TIKTOK)).thenReturn(Optional.of(signed));
+        when(repository.findByKeyHashAndChannelAndActiveTrue(Sha256.hex("k"), OrderChannel.TIKTOK)).thenReturn(Optional.of(signed));
 
         assertTrue(service.verify(OrderChannel.TIKTOK, "k").isEmpty(), "Khong duoc ha xuong che do chi can key");
     }
